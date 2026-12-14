@@ -58,10 +58,8 @@ LOOKBACK = "-90d"                # how far back to look for those points
 # Leave as None if all tubes of a device share the same timestamp.
 ALIGN_WINDOW = None
 
-# Temperature: not configured yet. While this is None the temperature
-# subplot is simply empty. Tell me how temperature is stored in Influx
-# and this can be filled in.
-TEMP_MEASUREMENT = None
+# Temperature: same bucket, measurement IODR_<n>, field below.
+TEMP_FIELD = "temperature"
 # ----------------------------------------------------------------------
 
 _client = None
@@ -120,11 +118,30 @@ from(bucket: "{INFLUX_BUCKET}")
 
 
 def get_temp_data(device, chIDs=None, readAPIkeys=None):
-    """Temperature for device 0-2: columns 'Temp Int' and 'Temp Ext'."""
-    if TEMP_MEASUREMENT is None:
-        # placeholder: empty (all-NaN) series so the rest of the app works
+    """Temperature for device 0-2: single column 'Temp', tz-aware time index."""
+    measurement = f"{MEASUREMENT_PREFIX}{device + 1}"
+
+    flux = f'''
+from(bucket: "{INFLUX_BUCKET}")
+  |> range(start: {LOOKBACK})
+  |> filter(fn: (r) => r._measurement == "{measurement}" and r._field == "{TEMP_FIELD}")
+  |> group()
+  |> sort(columns: ["_time"])
+  |> tail(n: {MAX_POINTS})
+  |> keep(columns: ["_time", "_value"])
+'''
+    result = _get_client().query_api().query_data_frame(flux)
+    if isinstance(result, list):
+        result = pd.concat(result, ignore_index=True) if result else pd.DataFrame()
+
+    if result.empty:
+        # no temperature data: empty (all-NaN) series so the rest of the app works
         idx = pd.date_range(end=pd.Timestamp.now(tz="US/Eastern"), periods=2, freq="h")
         idx.name = "time"
-        return pd.DataFrame({"Temp Int": [float("nan")] * 2,
-                             "Temp Ext": [float("nan")] * 2}, index=idx)
-    raise NotImplementedError("Fill in the temperature query for your schema.")
+        return pd.DataFrame({"Temp": [float("nan")] * 2}, index=idx)
+
+    df = pd.DataFrame({
+        "time": pd.to_datetime(result["_time"], utc=True).dt.tz_convert("US/Eastern"),
+        "Temp": pd.to_numeric(result["_value"], errors="coerce"),
+    })
+    return df.set_index("time").sort_index()
