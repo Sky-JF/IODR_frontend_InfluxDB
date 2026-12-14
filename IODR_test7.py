@@ -684,7 +684,7 @@ def update_graph(od_df_update_store, tables_list, temp_df_store, device_num):
     # de-align the y-axes
     original_data_fig.update_yaxes(matches=None)
     # set the range for the temperature y-axis
-    original_data_fig.update_yaxes(range=[30, 60], row=3, col=1)
+    original_data_fig.update_yaxes(range=[10, 60], row=3, col=1)
     # set the range for the ln data y-axis
     original_data_fig.update_yaxes(range=[-6, 0], row=2, col=1)
     original_data_fig.update_layout(
